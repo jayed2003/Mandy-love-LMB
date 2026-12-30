@@ -28,6 +28,16 @@ If you use a mod manager, skip its updates for Mandy Love. They would put the or
 
 Do not use this together with the full Protagonist Swap Mod, The Vicky Mod or Menyoo's "Wear Appearance Mode". They change the same things.
 
+## Tequila (test version)
+
+`tequila-test\mandy-love.asi` is for the [Tequila](https://github.com/recompdev/tequila) runner. It accepts the image size of Tequila Native (`0x0B073000`) and is otherwise the same mod. **It has not been played on Tequila yet**, so back up your saves first.
+
+1. Install [VISE](https://github.com/letilav0/VISE) for Tequila.
+2. Follow the install steps above, but use `tequila-test\mandy-love.asi` in place of `mod\mandy-love.asi`, and the folder with `tequila.exe` in place of the one with `larp.exe`.
+3. Open an issue to say whether it works. Include your Tequila and VISE versions, whether you use Native or Classic, and attach `plugins\protagonist-swap.log` and `vise.log`.
+
+The "M" icons need VISE's scripts to reach the game. There are [reports](https://github.com/letilav0/VISE/issues/670) that this fails on Tequila Native 0.8.3-rc2 with VISE 1.2.2. If so, the icons stay "L" but the rest of the mod does not depend on it.
+
 ## In the game
 
 - **`=`** switches to the next of Mandy's nine outfits.

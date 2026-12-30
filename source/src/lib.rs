@@ -47,7 +47,7 @@ use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 use windows_sys::Win32::System::Threading::{CreateMutexW, CreateThread, GetCurrentProcess, GetCurrentProcessId};
 
 
-const VERSION: &str = "alpha 2.0 (Mandy-only build for Larp More Better 0.9.x, = changes outfit, names, icons)";
+const VERSION: &str = "alpha 2.0 (Mandy-only build for Larp More Better 0.9.x and Tequila, = changes outfit, names, icons)";
 
 /// The game this is for: game_scarlett_master.exe of the Xbox version 1.0.2.1, by its PE header.
 const GAME_MACHINE: u16 = 0x8664;
@@ -55,6 +55,8 @@ const GAME_TIMESTAMP: u32 = 0x6AF7_83D4;
 const GAME_SIZE_OF_IMAGE: u32 = 0x0B06_D000;
 /// The same game code as Larp More Better 0.9.x builds it into larp.exe: a larger image.
 const LMB_SIZE_OF_IMAGE: u32 = 0x0B54_5000;
+/// The same game code with two sections added, as in Tequila Native (tequila.exe).
+const TEQUILA_SIZE_OF_IMAGE: u32 = 0x0B07_3000;
 
 /// This DLL's own path, and how it came in.
 pub(crate) static SELF_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -309,5 +311,5 @@ unsafe fn is_game_header(process: *mut c_void, base: usize) -> bool {
     let u32_at = |o: usize| u32::from_le_bytes([h[o], h[o + 1], h[o + 2], h[o + 3]]);
     u16_at(pe + 4) == GAME_MACHINE
         && u32_at(pe + 8) == GAME_TIMESTAMP
-        && matches!(u32_at(pe + 24 + 56), GAME_SIZE_OF_IMAGE | LMB_SIZE_OF_IMAGE)
+        && matches!(u32_at(pe + 24 + 56), GAME_SIZE_OF_IMAGE | LMB_SIZE_OF_IMAGE | TEQUILA_SIZE_OF_IMAGE)
 }
