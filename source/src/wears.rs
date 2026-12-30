@@ -105,6 +105,11 @@ const LUCIA_BODY: [u32; 28] = [
 ];
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
+
+/// Where the game is; 0 until it is found.
+pub fn base() -> usize {
+    BASE.load(Relaxed)
+}
 static WEARS_SAID: AtomicU64 = AtomicU64::new(0);
 static WEARS_LAST: Mutex<Option<((u64, [u8; 12], u8, u32), std::time::Instant)>> = Mutex::new(None);
 static WEARS_SKIPPED: AtomicU64 = AtomicU64::new(0);
@@ -1540,10 +1545,11 @@ unsafe extern "C" fn create_entered(_regs: *mut Regs) {
 /// The key for Mandy's next outfit: `=` (the OEM plus key).
 const NEXT_KEY: i32 = windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_OEM_PLUS as i32;
 static NEXT_KEY_DOWN: AtomicBool = AtomicBool::new(false);
+static NEXT_ASKED: AtomicBool = AtomicBool::new(false);
 
-/// From the every-frame hook: a press of `NEXT_KEY` while the game's window is in front picks the
-/// next of the character's own outfits; `tick` then sees the changed setting and puts it on.
-fn next_outfit_key(lead: &Lead) {
+/// From the mod's own thread, many times a second: notes a press of `NEXT_KEY` while the game's
+/// window is in front. The hook comes only about once a second and would miss most presses.
+pub fn watch_next_key() {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     // SAFETY: plain Win32 queries.
@@ -1554,8 +1560,16 @@ fn next_outfit_key(lead: &Lead) {
     let mut pid = 0u32;
     // SAFETY: as above; `pid` is ours.
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+    if pid == std::process::id() {
+        NEXT_ASKED.store(true, Relaxed);
+    }
+}
+
+/// From the hook: a noted press picks the next of the character's own outfits; `tick` then sees
+/// the changed setting and puts it on. Presses before that count as one.
+fn next_outfit(lead: &Lead) {
     let count = lead.looks.load(Relaxed);
-    if pid != std::process::id() || !lead.wearing() || count == 0 {
+    if !NEXT_ASKED.swap(false, Relaxed) || !lead.wearing() || count == 0 {
         return;
     }
     // The outfit put together from Lucia's clothes must not come back over the one picked.
@@ -1575,7 +1589,8 @@ unsafe extern "C" fn tick(_regs: *mut Regs) {
     if IN_TICK.swap(true, Relaxed) {
         return;
     }
-    next_outfit_key(&LEADS[0]);
+    next_outfit(&LEADS[0]);
+    crate::names::tick(BASE.load(Relaxed));
     for lead in &LEADS {
         // The base skin, made a moment ago and not taken in that frame: asked again, every
         // tenth frame, until it is taken or the count runs out.
