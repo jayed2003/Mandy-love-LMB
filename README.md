@@ -1,53 +1,43 @@
-# Mandy Love for Larp More Better
+# Mandy Love for Larp More Better and Tequila
 
-Play as Mandy in place of Lucia on **Larp More Better 0.9.x**, in gameplay, missions and cutscenes. The phone, the map and other game texts call her Mandy too.
+Play as Mandy in place of Lucia on **Larp More Better 0.9.x** and **Tequila**, in gameplay, missions and cutscenes. The phone, the map and other game texts call her Mandy too.
 
 This is an unofficial fork of [Mandy Love](https://github.com/Cosatal/Mandy-love) by Cosatal, which is itself built from the [Protagonist Swap Mod](https://github.com/Sweet-Victory/protagonist-swap-mod) by Sweet-Victory. Please report problems with this version here, not to them.
 
 ## Why this version exists
 
-Larp More Better 0.9.x builds the game into a larger program than other runners do. The original mod checks that size, does not recognise it, and stays off. Its log ends with `game NOT found within five minutes`. This version accepts the larger size.
+Larp More Better 0.9.x and Tequila's Native version build the game into a larger program than other runners do. The original mod checks that size, does not recognise it, and stays off. Its log ends with `game NOT found within five minutes`. This version accepts any larger size and checks the game's code instead. It also starts when another mod has changed the same code first.
 
 ## What you need
 
 - The Xbox version of the game, **1.0.2.1**. No game files are included.
-- **Larp More Better 0.9.x**. Played on 0.9.1 with an NVIDIA RTX 4070, using the files in this repository.
-- **[VISE](https://github.com/letilav0/VISE)** installed in it. Tested with VISE 1.2.2.
+- One of these runners, with **[VISE](https://github.com/letilav0/VISE/releases)** installed in it:
+
+| Runner | VISE version | Played? |
+|---|---|---|
+| Larp More Better 0.9.x | 1.2.2 or newer | Yes, on 0.9.1 with VISE 1.2.2 and an NVIDIA RTX 4070 |
+| Tequila | 1.2.5 or newer | By a player, on 1.1.0 with the Native renderer |
+
+The switch in Tequila's launcher may install VISE 1.2.2. With that, the "M" icons do not work on Native ([reason](https://github.com/letilav0/VISE/issues/670)). Other runners have not been tried.
 
 ## Install
 
-1. Back up your saves: copy `data\<your id>\saves` from the Larp More Better folder.
+1. Back up your saves: copy `data\<your id>\saves` from the runner's folder.
 2. Close the game and the launcher.
-3. Copy `mod\mandy-love.asi` into the `plugins` folder next to `larp.exe`. Replace the original Mandy Love if it is there.
-4. For the "M" icons, copy `mandy_icons.luau` and the `mandy_icons` folder from `icons` into the `scripts` folder next to `larp.exe`.
-5. For the phone avatar (optional), copy `optional-avatar\mandy_avatar.dgtex` into `mods\textures` next to `larp.exe`. Create the folder if it is not there.
+3. Delete every other copy of Mandy Love, and the Protagonist Swap Mod, from `mods` and `plugins`. On Tequila look in `native\mods` and `native\plugins` too.
+4. Open the folder with `larp.exe` or `tequila.exe` and copy these into it. Create folders that are missing.
+   - `mod\mandy-love.asi` goes into `plugins`.
+   - For the "M" icons, `mandy_icons.luau` and the `mandy_icons` folder from `icons` go into `scripts`.
+   - For the phone avatar (optional), `optional-avatar\mandy_avatar.dgtex` goes into `mods\textures`.
+5. **Tequila only:** do step 4 again in its `native` folder. VISE can run from either folder and only loads what is beside the copy that runs. Two copies do no harm: only one of them starts.
 6. Start the game and load your save. Lucia is now Mandy.
 7. Save to a new slot, then load that save once. The wardrobe, shops and barber then work on her.
+
+**Updating from 1.0 or a test version:** replace `mandy-love.asi`. Your settings stay.
 
 If you use a mod manager, skip its updates for Mandy Love. They would put the original back.
 
 Do not use this together with the full Protagonist Swap Mod, The Vicky Mod or Menyoo's "Wear Appearance Mode". They change the same things.
-
-## Tequila (test version 3)
-
-Use `tequila-test\mandy-love.asi` on the [Tequila](https://github.com/recompdev/tequila) runner, not the file in `mod`: that one may refuse to start there. It takes any image size from `0x0B06D000` up and then checks the game's code itself.
-
-**Nobody has confirmed the whole mod on Tequila yet.** On Tequila 1.1.0 Native, one player's test 2 loaded but never started. Test 3 also starts when another mod has changed the same game code first, and if it cannot start, its log says why after 15 seconds. Back up your saves first.
-
-1. Install [VISE 1.2.5 or newer](https://github.com/letilav0/VISE/releases). With 1.2.2, which the switch in Tequila's launcher may install, the "M" icons do not work on Native ([reason](https://github.com/letilav0/VISE/issues/670)).
-2. Close the game and the launcher. Delete every other copy of Mandy Love, and the Protagonist Swap Mod, from `mods`, `plugins`, `native\mods` and `native\plugins`.
-3. Do this in the folder with `tequila.exe` **and again in its `native` folder**. Create folders that are missing.
-   - `tequila-test\mandy-love.asi` goes into `plugins`.
-   - `mandy_icons.luau` and the `mandy_icons` folder, from `icons`, go into `scripts`.
-   - `optional-avatar\mandy_avatar.dgtex` goes into `mods\textures`.
-4. Start the game and load your save. `protagonist-swap.log` says `5 hooks placed` once the mod runs.
-
-VISE can run from either folder, and it only loads the plugins and scripts beside the copy that runs. Two copies do no harm: only one of them starts.
-
-To say how it went, open an issue with your Tequila and VISE versions, Native or Classic, and these files from the folder with `tequila.exe` and from `native`:
-
-- `plugins\protagonist-swap.log`. If neither folder has one, VISE did not load the mod.
-- `vise.log`.
 
 ## In the game
 
@@ -83,7 +73,9 @@ A save made as Mandy keeps her clothes on Lucia, so do this before deleting the 
 
 ## Changes from the original
 
-- Accepts the Larp More Better 0.9.x image size (`0x0B545000`).
+- Accepts any image size from `0x0B06D000` up, so it starts on Larp More Better 0.9.x and Tequila Native.
+- Starts beside other mods that hook the same places in the game's code, and runs in front of them.
+- If it cannot start, its log says why after 15 seconds.
 - `=` switches outfits. The undress switch and the base skin look are removed.
 - The game's texts say Mandy in place of Lucia. They are changed in memory only.
 - "M" icons in place of "L", through a VISE script. No game file is changed.
@@ -92,7 +84,15 @@ A save made as Mandy keeps her clothes on Lucia, so do this before deleting the 
 
 ## If it does not work
 
-Open an issue and attach `plugins\protagonist-swap.log`. A good start says `game found at ...` and `5 hooks placed`.
+Open an issue with your runner and VISE versions (on Tequila also Native or Classic) and these files. On Tequila, look in its folder and in `native`:
+
+- `plugins\protagonist-swap.log`. A good start says `game found at ...` and `5 hooks placed`. If there is no such file, VISE did not load the mod.
+- `vise.log`.
+
+## Versions
+
+- **1.1** One file for Larp More Better and Tequila.
+- **1.0** First version, for Larp More Better.
 
 ## Build
 
@@ -116,4 +116,4 @@ The icons and the avatar are edited from or modelled on Rockstar Games' own art.
 - Item tables from KLVS and Z-ROX, see `source\NOTICE-Z-ROX.md`.
 - Clothing method from the [Modmee Character Editor](https://github.com/Modmee/modmee-character-editor) (GPL-3.0).
 
-The Larp More Better changes were made with help from Claude.
+The changes in this version were made with help from Claude.
