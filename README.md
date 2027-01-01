@@ -28,15 +28,26 @@ If you use a mod manager, skip its updates for Mandy Love. They would put the or
 
 Do not use this together with the full Protagonist Swap Mod, The Vicky Mod or Menyoo's "Wear Appearance Mode". They change the same things.
 
-## Tequila (test version)
+## Tequila (test version 2)
 
-`tequila-test\mandy-love.asi` is for the [Tequila](https://github.com/recompdev/tequila) runner. It accepts the image size of Tequila Native (`0x0B073000`) and is otherwise the same mod. **It has not been played on Tequila yet**, so back up your saves first.
+Use `tequila-test\mandy-love.asi` on the [Tequila](https://github.com/recompdev/tequila) runner, not the file in `mod`: that one may refuse to start there. It takes any image size from `0x0B06D000` up and then checks the game's code itself.
 
-1. Install [VISE](https://github.com/letilav0/VISE) for Tequila.
-2. Follow the install steps above, but use `tequila-test\mandy-love.asi` in place of `mod\mandy-love.asi`, and the folder with `tequila.exe` in place of the one with `larp.exe`.
-3. Open an issue to say whether it works. Include your Tequila and VISE versions, whether you use Native or Classic, and attach `plugins\protagonist-swap.log` and `vise.log`.
+**Nobody has confirmed the whole mod on Tequila yet.** One player with the Native renderer saw only the phone avatar change. Back up your saves first.
 
-The "M" icons need VISE's scripts to reach the game. There are [reports](https://github.com/letilav0/VISE/issues/670) that this fails on Tequila Native 0.8.3-rc2 with VISE 1.2.2. If so, the icons stay "L" but the rest of the mod does not depend on it.
+1. Install [VISE 1.2.5 or newer](https://github.com/letilav0/VISE/releases). With 1.2.2, which the switch in Tequila's launcher may install, the "M" icons do not work on Native ([reason](https://github.com/letilav0/VISE/issues/670)).
+2. Close the game and the launcher. Delete every other copy of Mandy Love, and the Protagonist Swap Mod, from `mods`, `plugins`, `native\mods` and `native\plugins`.
+3. Do this in the folder with `tequila.exe` **and again in its `native` folder**. Create folders that are missing.
+   - `tequila-test\mandy-love.asi` goes into `plugins`.
+   - `mandy_icons.luau` and the `mandy_icons` folder, from `icons`, go into `scripts`.
+   - `optional-avatar\mandy_avatar.dgtex` goes into `mods\textures`.
+4. Start the game and load your save.
+
+VISE can run from either folder, and it only loads the plugins and scripts beside the copy that runs. Two copies do no harm: only one of them starts.
+
+To say how it went, open an issue with your Tequila and VISE versions, Native or Classic, and these files from the folder with `tequila.exe` and from `native`:
+
+- `plugins\protagonist-swap.log`. If neither folder has one, VISE did not load the mod.
+- `vise.log`.
 
 ## In the game
 

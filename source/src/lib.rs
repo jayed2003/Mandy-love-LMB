@@ -29,6 +29,7 @@ mod zrox;
 use std::ffi::c_void;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -47,16 +48,17 @@ use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 use windows_sys::Win32::System::Threading::{CreateMutexW, CreateThread, GetCurrentProcess, GetCurrentProcessId};
 
 
-const VERSION: &str = "alpha 2.0 (Mandy-only build for Larp More Better 0.9.x and Tequila, = changes outfit, names, icons)";
+const VERSION: &str = "alpha 2.0 (Mandy-only build for Larp More Better 0.9.x and Tequila, test 2, = changes outfit, names, icons)";
 
 /// The game this is for: game_scarlett_master.exe of the Xbox version 1.0.2.1, by its PE header.
 const GAME_MACHINE: u16 = 0x8664;
 const GAME_TIMESTAMP: u32 = 0x6AF7_83D4;
+/// Its size. Runners that build the game into a program of their own (Larp More Better, Tequila
+/// Native) add to it, and not always the same: any size from here up is taken, and the code at the
+/// hooks' places decides (`wears::code_ready`).
 const GAME_SIZE_OF_IMAGE: u32 = 0x0B06_D000;
-/// The same game code as Larp More Better 0.9.x builds it into larp.exe: a larger image.
-const LMB_SIZE_OF_IMAGE: u32 = 0x0B54_5000;
-/// The same game code with two sections added, as in Tequila Native (tequila.exe).
-const TEQUILA_SIZE_OF_IMAGE: u32 = 0x0B07_3000;
+/// Whether an image of this version was there whose code is not as this build has it.
+static OTHER_CODE: AtomicBool = AtomicBool::new(false);
 
 /// This DLL's own path, and how it came in.
 pub(crate) static SELF_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -213,10 +215,15 @@ unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
         std::thread::sleep(Duration::from_millis(250));
     }
     if game == 0 {
-        log("game NOT found within five minutes (another game version?): the mod stays off");
+        log(if OTHER_CODE.load(Relaxed) {
+            "a game of this version is here, but not with the code the mod hooks (changed by another mod or the runner?): the mod stays off"
+        } else {
+            "game NOT found within five minutes (another game version?): the mod stays off"
+        });
         return 0;
     }
-    log(&format!("game found at 0x{game:X} (game_scarlett_master.exe 1.0.2.1)"));
+    let size = mem::u32(game + 0x3c).and_then(|pe| mem::u32(game + pe as usize + 24 + 56)).unwrap_or(0);
+    log(&format!("game found at 0x{game:X} (game_scarlett_master.exe 1.0.2.1, size 0x{size:X})"));
     if let Some(line) = settings::reload() {
         log(&line);
     }
@@ -279,7 +286,10 @@ unsafe fn find_game() -> Option<usize> {
             && is_game_header(process, base)
             // A copy of the file (Darner keeps one) has the same header: only the mapped image
             // has this build's code at the hooks' places.
-            && wears::code_ready(base)
+            && (wears::code_ready(base) || {
+                OTHER_CODE.store(true, Relaxed);
+                false
+            })
         {
             return Some(base);
         }
@@ -311,5 +321,5 @@ unsafe fn is_game_header(process: *mut c_void, base: usize) -> bool {
     let u32_at = |o: usize| u32::from_le_bytes([h[o], h[o + 1], h[o + 2], h[o + 3]]);
     u16_at(pe + 4) == GAME_MACHINE
         && u32_at(pe + 8) == GAME_TIMESTAMP
-        && matches!(u32_at(pe + 24 + 56), GAME_SIZE_OF_IMAGE | LMB_SIZE_OF_IMAGE | TEQUILA_SIZE_OF_IMAGE)
+        && u32_at(pe + 24 + 56) >= GAME_SIZE_OF_IMAGE
 }
