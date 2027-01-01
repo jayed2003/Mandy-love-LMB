@@ -28,11 +28,11 @@ If you use a mod manager, skip its updates for Mandy Love. They would put the or
 
 Do not use this together with the full Protagonist Swap Mod, The Vicky Mod or Menyoo's "Wear Appearance Mode". They change the same things.
 
-## Tequila (test version 2)
+## Tequila (test version 3)
 
 Use `tequila-test\mandy-love.asi` on the [Tequila](https://github.com/recompdev/tequila) runner, not the file in `mod`: that one may refuse to start there. It takes any image size from `0x0B06D000` up and then checks the game's code itself.
 
-**Nobody has confirmed the whole mod on Tequila yet.** One player with the Native renderer saw only the phone avatar change. Back up your saves first.
+**Nobody has confirmed the whole mod on Tequila yet.** On Tequila 1.1.0 Native, one player's test 2 loaded but never started. Test 3 also starts when another mod has changed the same game code first, and if it cannot start, its log says why after 15 seconds. Back up your saves first.
 
 1. Install [VISE 1.2.5 or newer](https://github.com/letilav0/VISE/releases). With 1.2.2, which the switch in Tequila's launcher may install, the "M" icons do not work on Native ([reason](https://github.com/letilav0/VISE/issues/670)).
 2. Close the game and the launcher. Delete every other copy of Mandy Love, and the Protagonist Swap Mod, from `mods`, `plugins`, `native\mods` and `native\plugins`.
@@ -40,7 +40,7 @@ Use `tequila-test\mandy-love.asi` on the [Tequila](https://github.com/recompdev/
    - `tequila-test\mandy-love.asi` goes into `plugins`.
    - `mandy_icons.luau` and the `mandy_icons` folder, from `icons`, go into `scripts`.
    - `optional-avatar\mandy_avatar.dgtex` goes into `mods\textures`.
-4. Start the game and load your save.
+4. Start the game and load your save. `protagonist-swap.log` says `5 hooks placed` once the mod runs.
 
 VISE can run from either folder, and it only loads the plugins and scripts beside the copy that runs. Two copies do no harm: only one of them starts.
 

@@ -29,15 +29,15 @@ mod zrox;
 use std::ffi::c_void;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::{HMODULE, SYSTEMTIME, TRUE};
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::LibraryLoader::{
-    DisableThreadLibraryCalls, GetModuleFileNameW, GetProcAddress, LoadLibraryW,
+    DisableThreadLibraryCalls, GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LoadLibraryW,
 };
 use windows_sys::Win32::System::Memory::{
     MEMORY_BASIC_INFORMATION, MEM_COMMIT, PAGE_GUARD, PAGE_NOACCESS, VirtualQuery,
@@ -48,7 +48,7 @@ use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 use windows_sys::Win32::System::Threading::{CreateMutexW, CreateThread, GetCurrentProcess, GetCurrentProcessId};
 
 
-const VERSION: &str = "alpha 2.0 (Mandy-only build for Larp More Better 0.9.x and Tequila, test 2, = changes outfit, names, icons)";
+const VERSION: &str = "alpha 2.0 (Mandy-only build for Larp More Better 0.9.x and Tequila, test 3, = changes outfit, names, icons)";
 
 /// The game this is for: game_scarlett_master.exe of the Xbox version 1.0.2.1, by its PE header.
 const GAME_MACHINE: u16 = 0x8664;
@@ -57,8 +57,8 @@ const GAME_TIMESTAMP: u32 = 0x6AF7_83D4;
 /// Native) add to it, and not always the same: any size from here up is taken, and the code at the
 /// hooks' places decides (`wears::code_ready`).
 const GAME_SIZE_OF_IMAGE: u32 = 0x0B06_D000;
-/// Whether an image of this version was there whose code is not as this build has it.
-static OTHER_CODE: AtomicBool = AtomicBool::new(false);
+/// An image of this version whose code is not as this build has it (0: none seen).
+static OTHER_CODE: AtomicUsize = AtomicUsize::new(0);
 
 /// This DLL's own path, and how it came in.
 pub(crate) static SELF_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -207,15 +207,32 @@ unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
     // The game's image: looked for every 0.25 s for up to five minutes (the runtime maps it
     // some time after the start).
     let mut game = 0usize;
-    for _ in 0..1200 {
-        if let Some(base) = find_game() {
+    let started = Instant::now();
+    let mut told = false;
+    while started.elapsed() < Duration::from_secs(300) {
+        let look = Instant::now();
+        let (found, regions) = find_game();
+        if let Some(base) = found {
             game = base;
             break;
+        }
+        // Said early: who waits for the mod seldom waits five minutes.
+        if !told && started.elapsed() >= Duration::from_secs(15) {
+            told = true;
+            let other = match OTHER_CODE.load(Relaxed) {
+                0 => "no game of this version seen".to_string(),
+                base => format!("the game is at 0x{base:X}, but {}", wears::not_ready(base)),
+            };
+            log(&format!(
+                "not started after 15 s, still looking: {other}; {}; a look takes {} ms over {regions} regions",
+                own_header(),
+                look.elapsed().as_millis()
+            ));
         }
         std::thread::sleep(Duration::from_millis(250));
     }
     if game == 0 {
-        log(if OTHER_CODE.load(Relaxed) {
+        log(if OTHER_CODE.load(Relaxed) != 0 {
             "a game of this version is here, but not with the code the mod hooks (changed by another mod or the runner?): the mod stays off"
         } else {
             "game NOT found within five minutes (another game version?): the mod stays off"
@@ -244,7 +261,7 @@ unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
         std::thread::sleep(Duration::from_millis(250));
     }
     if !installed && steady < 12 {
-        log("the game's code never looked as this build has it: the mod stays off");
+        log(&format!("the game's code never looked as this build has it: the mod stays off ({})", wears::not_ready(game)));
     }
 
     // Vicki's outfit data in memory (`datapatch`): off in this release. Searching the game's
@@ -266,11 +283,38 @@ unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
         }
     }
 }
-/// Walks this process's memory for the start of a mapped image whose PE header is the game's.
+/// The program's own header in a few words, for the log.
+unsafe fn own_header() -> String {
+    let base = GetModuleHandleW(std::ptr::null()) as usize;
+    let pe = base + mem::u32(base + 0x3c).unwrap_or(0) as usize;
+    match (mem::u32(pe), mem::u32(pe + 8), mem::u32(pe + 24 + 56)) {
+        (Some(mark), Some(time), Some(size)) => {
+            format!("the program is at 0x{base:X}: mark 0x{mark:X} at +0x{:X}, time 0x{time:X}, size 0x{size:X}", pe - base)
+        }
+        _ => format!("the program at 0x{base:X} has no readable header"),
+    }
+}
+
+/// The game's image: the program itself where the runner builds the game into it, else whatever
+/// image in this process's memory has the game's PE header; and how many regions were looked at.
 /// Headers are read with ReadProcessMemory, so a page that goes away meanwhile is only a failed
 /// read.
-unsafe fn find_game() -> Option<usize> {
+unsafe fn find_game() -> (Option<usize>, usize) {
     let process = GetCurrentProcess();
+    let is_game = |base: usize| {
+        is_game_header(process, base)
+            // A copy of the file (Darner keeps one) has the same header: only the mapped image
+            // has this build's code at the hooks' places.
+            && (wears::code_ready(base) || {
+                OTHER_CODE.store(base, Relaxed);
+                false
+            })
+    };
+    let own = GetModuleHandleW(std::ptr::null()) as usize;
+    if is_game(own) {
+        return (Some(own), 0);
+    }
+    let mut regions = 0;
     let mut addr = 0x10000usize;
     let mut info: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
     while addr < 0x7FFF_FFFF_0000 {
@@ -283,23 +327,18 @@ unsafe fn find_game() -> Option<usize> {
         if info.State == MEM_COMMIT
             && info.Protect & (PAGE_NOACCESS | PAGE_GUARD) == 0
             && size >= 0x1000
-            && is_game_header(process, base)
-            // A copy of the file (Darner keeps one) has the same header: only the mapped image
-            // has this build's code at the hooks' places.
-            && (wears::code_ready(base) || {
-                OTHER_CODE.store(true, Relaxed);
-                false
-            })
+            && is_game(base)
         {
-            return Some(base);
+            return (Some(base), regions);
         }
+        regions += 1;
         let next = base.saturating_add(size);
         if next <= addr {
             break;
         }
         addr = next;
     }
-    None
+    (None, regions)
 }
 
 unsafe fn is_game_header(process: *mut c_void, base: usize) -> bool {

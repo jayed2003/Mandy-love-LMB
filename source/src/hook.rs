@@ -17,6 +17,10 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
+use windows_sys::Win32::System::LibraryLoader::{
+    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW,
+    GetModuleHandleExW,
+};
 use windows_sys::Win32::System::Memory::{
     MEM_COMMIT, MEM_FREE, MEM_RESERVE, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READ,
     PAGE_EXECUTE_READWRITE, PAGE_READWRITE, VirtualAlloc, VirtualProtect, VirtualQuery,
@@ -147,15 +151,83 @@ pub struct Patch {
     pub what: &'static str,
 }
 
-/// The patch that redirects the `call target` at `site` to a thunk running `before`. With
-/// `skippable`, `before` may leave the call out: it sets `Regs::rax` to 0 for the call to be made,
+/// Where the jump at `at` goes, if one stands there: the two ways mods hook an entry.
+fn jump_target(at: usize) -> Option<usize> {
+    let mut b = [0u8; 6];
+    if !crate::mem::bytes(at, &mut b) {
+        return None;
+    }
+    let to = |end: usize, rel: &[u8]| (end as i64 + i64::from(i32::from_le_bytes([rel[0], rel[1], rel[2], rel[3]]))) as usize;
+    match b {
+        [0xE9, ..] => Some(to(at + 5, &b[1..])),
+        [0xFF, 0x25, ..] => crate::mem::u64(to(at + 6, &b[2..])).map(|t| t as usize),
+        _ => None,
+    }
+}
+
+/// What stands at a hook's place: `Ok(None)` the game's own code, `Ok(Some(to))` another mod's
+/// hook that goes to `to` (ours goes in front of it and leads on to it), `Err` the bytes found.
+pub type Found = Result<Option<usize>, Vec<u8>>;
+
+pub fn entry_found(entry: usize, prologue: &[u8]) -> Found {
+    let mut found = vec![0u8; prologue.len()];
+    if !crate::mem::bytes(entry, &mut found) {
+        return Err(Vec::new());
+    }
+    if found == prologue {
+        return Ok(None);
+    }
+    jump_target(entry).filter(|&to| crate::mem::u8(to).is_some()).map(Some).ok_or(found)
+}
+
+pub fn call_found(site: usize, target: usize) -> Found {
+    let mut found = [0u8; 5];
+    if !crate::mem::bytes(site, &mut found) {
+        return Err(Vec::new());
+    }
+    if is_call_to(&found, site, target) {
+        return Ok(None);
+    }
+    let to = (site as i64 + 5 + i64::from(i32::from_le_bytes([found[1], found[2], found[3], found[4]]))) as usize;
+    if found[0] == 0xE8 && crate::mem::u8(to).is_some() { Ok(Some(to)) } else { Err(found.to_vec()) }
+}
+
+/// The file name of the module the code at `at` ends up in, through its jumps (for the log).
+pub fn whose(mut at: usize) -> String {
+    for _ in 0..4 {
+        let Some(to) = jump_target(at) else { break };
+        at = to;
+    }
+    let mut module = std::ptr::null_mut();
+    let mut name = [0u16; 1024];
+    // SAFETY: an address to look up (nothing is counted up), and a buffer of ours.
+    let n = unsafe {
+        if GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            at as *const u16,
+            &mut module,
+        ) == 0
+        {
+            0
+        } else {
+            GetModuleFileNameW(module, name.as_mut_ptr(), name.len() as u32)
+        }
+    } as usize;
+    let path = String::from_utf16_lossy(&name[..n.min(name.len())]);
+    match path.rsplit(['\\', '/']).next() {
+        Some(file) if !file.is_empty() => file.to_string(),
+        _ => format!("code at 0x{at:X}, in no file"),
+    }
+}
+
+/// The patch that redirects the `call target` at `site` to a thunk running `before`, which then
+/// goes where the call went (another mod may have redirected it already). With `skippable`, `before` may leave the call out: it sets `Regs::rax` to 0 for the call to be made,
 /// or to the value the caller is to see in its place.
 pub fn redirect_call(site: usize, target: usize, before: Before, skippable: bool, what: &'static str) -> Result<Patch, String> {
-    let mut found = [0u8; 5];
-    if !crate::mem::bytes(site, &mut found) || !is_call_to(&found, site, target) {
-        return Err(format!("{what}: bytes at {site:#x} are {found:02x?}, not a call to {target:#x}"));
-    }
-    let mut code = before_thunk(before as usize, &[], target);
+    let to = call_found(site, target).map_err(|found| format!("{what}: bytes at {site:#x} are {found:02x?}, not a call"))?.unwrap_or(target);
+    let mut found = vec![0xE8];
+    found.extend(rel32(site + 5, to)?);
+    let mut code = before_thunk(before as usize, &[], to);
     if skippable {
         let at = code.len() - 14;
         code.splice(at..at, [0x48, 0x85, 0xC0, 0x74, 0x01, 0xC3]); // test rax, rax; jz +1; ret
@@ -163,21 +235,29 @@ pub fn redirect_call(site: usize, target: usize, before: Before, skippable: bool
     let thunk = place(site, &code)?;
     let mut call = vec![0xE8];
     call.extend(rel32(site + 5, thunk)?);
-    Ok(Patch { at: site, expected: found.to_vec(), new: call, what })
+    Ok(Patch { at: site, expected: found, new: call, what })
 }
 
 /// The patch that turns the entry `entry`, whose first bytes must be `prologue` (whole,
 /// position-independent instructions, at least 5 bytes), into a jump to a thunk running `before`.
+/// If another mod's jump stands there already, ours goes in its place and leads on to it.
 pub fn hook_entry(entry: usize, prologue: &[u8], before: Before, what: &'static str) -> Result<Patch, String> {
-    let mut found = vec![0u8; prologue.len()];
-    if !crate::mem::bytes(entry, &mut found) || found != prologue {
-        return Err(format!("{what}: bytes at {entry:#x} are {found:02x?}, expected {prologue:02x?}"));
-    }
-    let thunk = place(entry, &before_thunk(before as usize, prologue, entry + prologue.len()))?;
+    let other = entry_found(entry, prologue).map_err(|found| format!("{what}: bytes at {entry:#x} are {found:02x?}, expected {prologue:02x?}"))?;
+    let (code, expected) = match other {
+        None => (before_thunk(before as usize, prologue, entry + prologue.len()), prologue.to_vec()),
+        Some(to) => {
+            let mut jump = vec![0u8; 5];
+            if !crate::mem::bytes(entry, &mut jump) {
+                return Err(format!("{what}: {entry:#x} cannot be read"));
+            }
+            (before_thunk(before as usize, &[], to), jump)
+        }
+    };
+    let thunk = place(entry, &code)?;
     let mut jump = vec![0xE9];
     jump.extend(rel32(entry + 5, thunk)?);
-    jump.resize(prologue.len(), 0x90);
-    Ok(Patch { at: entry, expected: prologue.to_vec(), new: jump, what })
+    jump.resize(expected.len(), 0x90);
+    Ok(Patch { at: entry, expected, new: jump, what })
 }
 
 #[repr(C, align(16))]
@@ -283,4 +363,54 @@ fn other_threads() -> Vec<HANDLE> {
         CloseHandle(snap);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+    static BEFORE: AtomicUsize = AtomicUsize::new(0);
+    unsafe extern "C" fn before(_: *mut Regs) {
+        BEFORE.fetch_add(1, Relaxed);
+    }
+
+    /// The game's routine gives 1, another mod's 2. Ours runs first and leads on to whichever
+    /// stood there: none, a jump, a jump through an address, and the same for a call.
+    #[test]
+    fn goes_in_front_of_another_mods_hook() {
+        const GAME: [u8; 6] = [0xB8, 1, 0, 0, 0, 0xC3];
+        const OTHER: [u8; 6] = [0xB8, 2, 0, 0, 0, 0xC3];
+        let rel = |from: usize, to: usize| (to as i32 - from as i32).to_le_bytes();
+        for (kind, gives) in [(0, 1), (1, 2), (2, 2), (3, 1), (4, 2)] {
+            // SAFETY: a page of ours, filled with the code below, which is then run.
+            unsafe {
+                let page = VirtualAlloc(std::ptr::null(), 4096, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE) as usize;
+                let put = |at: usize, code: &[u8]| std::ptr::copy_nonoverlapping(code.as_ptr(), (page + at) as *mut u8, code.len());
+                put(0, &GAME);
+                put(0x100, &OTHER);
+                put(0x200, &(page as u64 + 0x100).to_le_bytes());
+                put(0x300, &[0x48, 0x83, 0xEC, 0x28, 0xE8, 0, 0, 0, 0, 0x48, 0x83, 0xC4, 0x28, 0xC3]);
+                put(0x305, &rel(0x309, if kind == 4 { 0x100 } else { 0 }));
+                match kind {
+                    1 => put(0, &[&[0xE9][..], &rel(5, 0x100)].concat()),
+                    2 => put(0, &[&[0xFF, 0x25][..], &rel(6, 0x200)].concat()),
+                    _ => {}
+                }
+                let patch = if kind < 3 {
+                    hook_entry(page, &GAME[..5], before, "entry")
+                } else {
+                    redirect_call(page + 0x304, page, before, false, "call")
+                };
+                write_live(&[patch.unwrap()]).unwrap();
+                let run: extern "C" fn() -> u32 = std::mem::transmute(page + if kind < 3 { 0 } else { 0x300 });
+                let ran = BEFORE.load(Relaxed);
+                assert_eq!((run(), BEFORE.load(Relaxed)), (gives, ran + 1), "kind {kind}");
+            }
+        }
+        // Anything else there is refused.
+        let odd = [0xCCu8; 8];
+        assert!(hook_entry(odd.as_ptr() as usize, &GAME[..5], before, "entry").is_err());
+        assert!(redirect_call(odd.as_ptr() as usize, 0x1_0000, before, false, "call").is_err());
+    }
 }

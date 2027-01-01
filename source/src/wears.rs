@@ -1647,6 +1647,11 @@ unsafe extern "C" fn tick(_regs: *mut Regs) {
 /// Places the hooks, all at once with the game's other threads held.
 pub fn install(base: usize) -> Result<(), String> {
     BASE.store(base, Relaxed);
+    for (what, _, found) in places(base) {
+        if let Ok(Some(to)) = found {
+            say(format_args!("{what}: another mod is there already ({}), this one goes in front of it", hook::whose(to)));
+        }
+    }
     let patches: Vec<Patch> = vec![
         hook::hook_entry(base + APPLY_OUTFIT, &APPLY_OUTFIT_PROLOGUE, outfit_entered, "dress hook")?,
         hook::hook_entry(base + BUILD_PED, &BUILD_PED_PROLOGUE, build_entered, "build hook")?,
@@ -1661,20 +1666,28 @@ pub fn install(base: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether the bytes at every hook's place are as this game build has them (the runtime may
-/// still be setting the code up right after the image appears).
+/// What stands at every hook's place, with its name and its place in the image.
+fn places(base: usize) -> [(&'static str, usize, hook::Found); 5] {
+    [
+        ("dress hook", APPLY_OUTFIT, hook::entry_found(base + APPLY_OUTFIT, &APPLY_OUTFIT_PROLOGUE)),
+        ("build hook", BUILD_PED, hook::entry_found(base + BUILD_PED, &BUILD_PED_PROLOGUE)),
+        ("session hook", CREATE_PLAYER, hook::entry_found(base + CREATE_PLAYER, &CREATE_PLAYER_PROLOGUE)),
+        ("repeat filter", WRAPPER_DRESS_SITE, hook::call_found(base + WRAPPER_DRESS_SITE, base + APPLY_OUTFIT)),
+        ("every-frame hook", EVERY_FRAME_SITE, hook::call_found(base + EVERY_FRAME_SITE, base + EVERY_FRAME_TARGET)),
+    ]
+}
+
+/// The places that keep the hooks out, for the log.
+pub fn not_ready(base: usize) -> String {
+    let wrong: Vec<String> = places(base)
+        .iter()
+        .filter_map(|(what, at, found)| found.as_ref().err().map(|b| format!("{what} +0x{at:X} has {b:02X?}")))
+        .collect();
+    if wrong.is_empty() { "every place is right now".into() } else { wrong.join("; ") }
+}
+
+/// Whether the bytes at every hook's place are as this game build has them, or another mod's hook
+/// (the runtime may still be setting the code up right after the image appears).
 pub fn code_ready(base: usize) -> bool {
-    let check = |rva: usize, bytes: &[u8]| {
-        let mut b = vec![0u8; bytes.len()];
-        mem::bytes(base + rva, &mut b) && b == bytes
-    };
-    let call = |site: usize, target: usize| {
-        let mut b = [0u8; 5];
-        mem::bytes(base + site, &mut b) && hook::is_call_to(&b, base + site, base + target)
-    };
-    check(APPLY_OUTFIT, &APPLY_OUTFIT_PROLOGUE)
-        && check(BUILD_PED, &BUILD_PED_PROLOGUE)
-        && check(CREATE_PLAYER, &CREATE_PLAYER_PROLOGUE)
-        && call(WRAPPER_DRESS_SITE, APPLY_OUTFIT)
-        && call(EVERY_FRAME_SITE, EVERY_FRAME_TARGET)
+    places(base).iter().all(|(_, _, found)| found.is_ok())
 }
